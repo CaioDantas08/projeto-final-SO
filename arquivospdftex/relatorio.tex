@@ -1,0 +1,310 @@
+\documentclass[12pt,a4paper]{article}
+
+% ---------- pacotes ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{geometry}
+\geometry{margin=2.5cm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{float}
+\usepackage{caption}
+
+% ---------- estilo de código ----------
+\definecolor{codebg}{gray}{0.95}
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  captionpos=b
+}
+
+% ---------- corrige o título automático da bibliografia ----------
+\renewcommand{\refname}{Referências}
+
+\title{%
+  \textbf{Simulador de Substituição de Páginas:}\\
+  \large Uma análise comparativa dos algoritmos FIFO, LRU e Ótimo\\
+  \vspace{0.5cm}
+  \normalsize Sistemas Operacionais
+}
+\author{%
+  Caio Dantas Martins\\
+  William Ariel de Souza e Silva\\
+  Damião Felipe Oliveira de Lima\\
+  Lucas Matheus Ferreira da Rocha
+}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+\tableofcontents
+\newpage
+
+% =========================================================
+\section{Parte 1 --- Definição e pesquisa do problema}
+% =========================================================
+
+\subsection{Problema escolhido}
+
+Quando a memória principal (RAM) não é suficiente para manter todas as páginas
+dos processos em execução, o sistema operacional precisa decidir
+\textbf{qual página remover da memória} para abrir espaço para uma nova página
+que está sendo requisitada pela CPU. Essa decisão é tomada pelo
+\textbf{algoritmo de substituição de páginas}.
+
+A escolha do algoritmo impacta diretamente o desempenho do sistema: um
+algoritmo ruim gera muitos \emph{page faults} (faltas de página), e cada falta
+de página implica acesso ao disco (ou SSD), que é ordens de magnitude mais
+lento que a RAM. O problema é importante porque afeta a responsividade de
+qualquer sistema operacional moderno com memória virtual --- de servidores a
+celulares.
+
+\subsection{Relação com Sistemas Operacionais}
+
+O projeto conecta-se diretamente aos tópicos estudados na disciplina:
+\begin{itemize}
+  \item \textbf{Paginação}: divisão da memória em páginas e quadros.
+  \item \textbf{Memória virtual}: executar mais do que cabe na RAM.
+  \item \textbf{Substituição de páginas}: quem permanece na memória?
+  \item \textbf{Localidade de referência}: base para o funcionamento de LRU.
+\end{itemize}
+
+\subsection{Objetivo do projeto}
+
+Desenvolver um simulador em C++ que implemente os algoritmos \textbf{FIFO},
+\textbf{LRU} e \textbf{Ótimo (Belady)}, permitindo comparar o número de
+\emph{page faults} sob diferentes quantidades de quadros, e analisar os
+resultados à luz dos conceitos de sistemas operacionais.
+
+\subsection{Pesquisa: como o SO trata o problema}
+
+Segundo Silberschatz, Galvin e Gagne \cite{silberschatz}, a substituição de
+páginas é necessária quando ocorre uma falta de página e não há quadros livres.
+O sistema operacional mantém uma lista de quadros e, ao precisar de um,
+consulta o algoritmo de substituição para escolher a vítima.
+
+O algoritmo \textbf{FIFO} mantém uma fila na ordem de chegada; a página mais
+antiga é removida. É simples, mas pode remover páginas muito usadas,
+aumentando a taxa de faltas. O \textbf{LRU} (\emph{Least Recently Used})
+remove a página cujo último uso foi mais distante no passado, aproximando-se
+do comportamento ótimo. O \textbf{Ótimo} (Belady) remove a página cujo próximo
+uso está mais distante no futuro --- é um limite teórico, não implementável na
+prática, pois exige conhecer o futuro \cite{tanenbaum}.
+
+Sistemas reais usam aproximações do LRU (ex.: algoritmo do \emph{clock}),
+porque LRU exato tem custo alto \cite{silberschatz}.
+
+% =========================================================
+\section{Parte 2 --- Desenvolvimento da solução}
+% =========================================================
+
+\subsection{Visão geral do simulador}
+
+O simulador recebe (i) o número de quadros e (ii) uma sequência de
+referências a páginas, e executa os três algoritmos sobre a mesma entrada,
+imprimindo o total de \emph{page faults}, \emph{hits} e taxa de acerto.
+
+\subsection{Estruturas de dados}
+
+\begin{itemize}
+  \item \textbf{FIFO}: \texttt{std::queue} para a ordem de chegada e
+        \texttt{std::unordered\_set} para presença.
+  \item \textbf{LRU}: \texttt{std::unordered\_map} página $\rightarrow$
+        instante do último uso.
+  \item \textbf{Ótimo}: \texttt{std::unordered\_set} + varredura do futuro
+        da sequência para cada substituição.
+\end{itemize}
+
+\subsection{Entradas e condições de execução}
+
+A entrada é o arquivo \texttt{referencias.txt} contendo a sequência
+clássica do Silberschatz:
+\begin{center}
+\texttt{7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1}
+\end{center}
+O número de quadros é passado por argumento de linha de comando.
+
+\subsection{Compilação e execução}
+
+\begin{lstlisting}[language=bash]
+g++ -std=c++17 -O2 -Wall -o simulador simulador.cpp
+./simulador 3 referencias.txt
+./simulador 5 referencias.txt
+\end{lstlisting}
+
+% =========================================================
+\section{Parte 3 --- Testes e análise dos resultados}
+% =========================================================
+
+\subsection{Teste 1 --- 3 quadros}
+
+\textbf{Condições:} 3 quadros, sequência de 20 referências acima.
+
+\textbf{Saída do simulador:}
+\begin{lstlisting}[language=bash]
+./simulador 3 referencias.txt
+Sequencia de referencias (20): 7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1
+
+=== RESULTADOS ===
+Algoritmo: FIFO  | Quadros: 3 | Page faults: 15 | Hits: 5  | Taxa de acerto: 25%
+Algoritmo: LRU   | Quadros: 3 | Page faults: 12 | Hits: 8  | Taxa de acerto: 40%
+Algoritmo: Otimo | Quadros: 3 | Page faults: 9  | Hits: 11 | Taxa de acerto: 55%
+\end{lstlisting}
+
+\textbf{Resultados consolidados:}
+\begin{table}[H]
+\centering
+\begin{tabular}{lccc}
+\toprule
+Algoritmo & Page faults & Hits & Taxa de acerto \\
+\midrule
+FIFO  & 15 & 5  & 25,0\% \\
+LRU   & 12 & 8  & 40,0\% \\
+Ótimo & 9  & 11 & 55,0\% \\
+\bottomrule
+\end{tabular}
+\caption{Resultados do Teste 1 (3 quadros).}
+\end{table}
+
+\subsection{Teste 2 --- 5 quadros}
+
+\textbf{Condições:} 5 quadros, mesma sequência de referências.
+
+\textbf{Saída do simulador:}
+\begin{lstlisting}[language=bash]
+./simulador 5 referencias.txt
+Sequencia de referencias (20): 7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1
+
+=== RESULTADOS ===
+Algoritmo: FIFO  | Quadros: 5 | Page faults: 9 | Hits: 11 | Taxa de acerto: 55%
+Algoritmo: LRU   | Quadros: 5 | Page faults: 7 | Hits: 13 | Taxa de acerto: 65%
+Algoritmo: Otimo | Quadros: 5 | Page faults: 7 | Hits: 13 | Taxa de acerto: 65%
+\end{lstlisting}
+
+\textbf{Resultados consolidados:}
+\begin{table}[H]
+\centering
+\begin{tabular}{lccc}
+\toprule
+Algoritmo & Page faults & Hits & Taxa de acerto \\
+\midrule
+FIFO  & 9 & 11 & 55,0\% \\
+LRU   & 7 & 13 & 65,0\% \\
+Ótimo & 7 & 13 & 65,0\% \\
+\bottomrule
+\end{tabular}
+\caption{Resultados do Teste 2 (5 quadros).}
+\end{table}
+
+\subsection{Comparação entre os resultados}
+
+Ao aumentar o número de quadros de 3 para 5, todos os algoritmos reduziram o
+número de faltas de página, como esperado pela teoria. No Teste 1, o FIFO
+apresentou o pior desempenho (15 faltas), o LRU ficou em posição intermediária
+(12) e o Ótimo alcançou o menor número (9). No Teste 2, a diferença entre os
+algoritmos diminuiu: LRU e Ótimo empataram em 7 faltas, e o FIFO ficou apenas
+duas faltas atrás (9).
+
+A Tabela~\ref{tab:comparativo} resume a variação absoluta de faltas entre os
+dois cenários.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lccc}
+\toprule
+Algoritmo & 3 quadros & 5 quadros & Redução \\
+\midrule
+FIFO  & 15 & 9 & $-6$ \\
+LRU   & 12 & 7 & $-5$ \\
+Ótimo & 9  & 7 & $-2$ \\
+\bottomrule
+\end{tabular}
+\caption{Comparativo de page faults entre os dois testes.}
+\label{tab:comparativo}
+\end{table}
+
+Observa-se que o FIFO foi o algoritmo que mais se beneficiou do aumento de
+memória (redução de 6 faltas), enquanto o Ótimo teve a menor redução absoluta
+(2 faltas) --- coerente com o fato de o Ótimo já operar próximo do mínimo
+possível mesmo com poucos quadros. Além disso, com mais memória disponível, a
+diferença relativa entre os algoritmos diminui, indicando que a escolha do
+algoritmo tem impacto menor quando há folga de RAM.
+
+\subsection{Análise à luz dos conceitos de SO}
+
+\begin{itemize}
+  \item \textbf{LRU vs Ótimo}: LRU usa o passado como heurística para o
+        futuro; funciona bem quando há localidade de referência, mas não
+        garante o mínimo global. No Teste 2, o empate com o Ótimo mostra que a
+        sequência tinha boa localidade para o LRU.
+  \item \textbf{FIFO}: não considera o uso recente, podendo remover páginas
+        quentes. É suscetível à \textbf{anomalia de Belady} --- em certas
+        sequências, aumentar o número de quadros \emph{aumenta} as faltas.
+        Nesta sequência isso não ocorreu (as faltas caíram de 15 para 9), mas
+        o algoritmo continua sendo o de pior desempenho relativo.
+  \item \textbf{Custo}: o Ótimo é apenas referência teórica; o LRU exato tem
+        custo de hardware alto, por isso sistemas reais usam aproximações
+        (ex.: \emph{clock}).
+  \item \textbf{Analogia prática}: cada programa aberto tem páginas na RAM;
+        quando a RAM enche, o SO decide qual \emph{página} sai para o disco,
+        não qual programa fechar. Um page fault força essa busca no
+        armazenamento, que é muito mais lento que a RAM.
+\end{itemize}
+
+% =========================================================
+\section{Conclusão}
+% =========================================================
+O simulador permitiu observar, na prática, como a escolha do algoritmo de
+substituição de páginas afeta o número de faltas de página. Os resultados
+confirmam a teoria: LRU aproxima-se do Ótimo e FIFO é suscetível a decisões
+ruins. A atividade reforçou a compreensão do papel da memória virtual e da
+substituição de páginas no funcionamento dos sistemas operacionais.
+
+% =========================================================
+% Referências (título gerado automaticamente por \refname)
+% =========================================================
+\begin{thebibliography}{9}
+\bibitem{silberschatz} SILBERSCHATZ, A.; GALVIN, P. B.; GAGNE, G.
+  \emph{Fundamentos de Sistemas Operacionais}. 9. ed. Rio de Janeiro: LTC, 2015.
+\bibitem{tanenbaum} TANENBAUM, A. S.; BOS, H.
+  \emph{Sistemas Operacionais Modernos}. 4. ed. São Paulo: Pearson, 2016.
+\end{thebibliography}
+
+% =========================================================
+\appendix
+\section{Código-fonte completo}
+% =========================================================
+O código-fonte completo do simulador é reproduzido abaixo.
+
+\lstinputlisting[language=C++, caption={simulador.cpp}]{../simulador.cpp}
+
+\section{Evidências de execução}
+% =========================================================
+As figuras a seguir reproduzem as capturas de tela dos dois testes
+executados no terminal.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{teste1.png}
+\caption{Saída do Teste 1 (3 quadros).}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{teste2.png}
+\caption{Saída do Teste 2 (5 quadros).}
+\end{figure}
+
+\end{document}
